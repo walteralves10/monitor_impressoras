@@ -1,0 +1,6 @@
+pysnmp==4.4.12
+pyyaml==6.0          # Para ler arquivos YAML
+python-dotenv==1.0.0 # Para variáveis de ambiente
+sqlite3              # Já vem com Python
+pandas==2.1.4        # Para manipulação de dados
+schedule==1.2.0      # Para agendamento (opcional)
