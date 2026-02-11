@@ -1,0 +1,38 @@
+================================================================================
+RELATÓRIO DE IMPRESSORAS NA REDE
+Gerado em: 2026-02-11 17:28:47.216197
+Total: 2 impressora(s)
+================================================================================
+
+IMPRESSORA #1
+----------------------------------------
+ip                  : 192.168.15.12
+fabricante          : Epson
+timestamp           : 2026-02-11 17:28:46.963970
+descricao           : EPSON Built-in 11b/g/n & 10/100 Print Server
+hostname            : LOC-IMP
+uptime              : 2d 2h 1m 13s
+Número de Série     : X88F000764
+contador_total      : 43.960
+sys_object_id       : .1.3.6.1.4.1.1248.1.1.2.1.3.5.69.69.80.83.50
+
+IMPRESSORA #2
+----------------------------------------
+ip                  : 192.168.15.77
+fabricante          : Brother
+timestamp           : 2026-02-11 17:28:47.111094
+descricao           : Brother NC-8900h, Firmware Ver.ZZC  ,MID 8C5-J25,FID 2
+hostname            : LOC
+uptime              : 4d 23h 51m 57s
+Número de Série     : U64198A7N376568
+contador_total      : 110.799
+sys_object_id       : .1.3.6.1.4.1.2435.2.3.9.1
+contador_pb         : 0
+contador_color      : 0
+toner_preto         : 0
+toner_color         : 0
+modelo              : 0
+serie               : 0
+firmware            : 0
+tambor              : 0
+

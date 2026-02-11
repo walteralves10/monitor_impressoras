@@ -10,6 +10,25 @@ import time
 import binascii
 from datetime import datetime
 
+# Mapeamento de status para impressoras Brother
+BROTHER_STATUS = {
+    "1": "🔄 Inicializando",
+    "2": "✅ Pronta",
+    "3": "✅ OK / Pronta",
+    "4": "⚠️  Aviso",
+    "5": "❌ Erro",
+    "6": "⏸️  Pausada",
+    "7": "🛑 Offline",
+    "8": "🔧 Em manutenção",
+    "9": "📄 Imprimindo",
+    "10": "⏳ Aguardando",
+}
+
+def interpretar_status_brother(status):
+    """Interpreta o código de status da Brother"""
+    status_str = str(status).strip()
+    return BROTHER_STATUS.get(status_str, f"Status {status}")
+
 class SNMPClient:
     """Cliente SNMP v2c para impressoras"""
     
@@ -150,7 +169,7 @@ class SNMPClient:
         return bytes(packet)
     
     def _decode_value(self, data, idx):
-        """Decodifica um valor SNMP a partir dos dados brutos"""
+        # """Decodifica um valor SNMP - VERSÃO CORRIGIDA PARA BROTHER"""
         if idx >= len(data):
             return idx, None
         
@@ -174,7 +193,7 @@ class SNMPClient:
                 length = (length << 8) | data[idx]
                 idx += 1
         
-        # Extrair dados baseados no tipo
+        # Extrair dados
         if idx + length > len(data):
             return idx, None
         
@@ -184,55 +203,113 @@ class SNMPClient:
         # Decodificar baseado no tipo
         if value_type == 0x02:  # INTEGER
             try:
-                # Converter bytes para inteiro (big-endian)
-                value = int.from_bytes(value_data, 'big', signed=True)
+                value = int.from_bytes(value_data, 'big', signed=False)
                 return idx, str(value)
             except:
                 return idx, f"INT: {value_data.hex()}"
         
         elif value_type == 0x04:  # OCTET STRING
             try:
-                # Tentar decodificar como string
                 value = value_data.decode('utf-8', errors='ignore').strip()
-                # Remover caracteres não imprimíveis
                 value = ''.join(c for c in value if c.isprintable() or c in ' \t\n\r')
                 return idx, value
             except:
                 return idx, f"HEX: {value_data.hex()}"
         
         elif value_type == 0x06:  # OBJECT IDENTIFIER
-            # Decodificar OID
             oid_parts = []
             if value_data:
-                # Primeiro byte é especial
                 first = value_data[0]
                 oid_parts.append(str(first // 40))
                 oid_parts.append(str(first % 40))
                 
-                # Restante dos bytes
                 current = 0
                 for byte in value_data[1:]:
                     current = (current << 7) | (byte & 0x7F)
                     if not (byte & 0x80):
                         oid_parts.append(str(current))
                         current = 0
-            
             return idx, '.' + '.'.join(oid_parts)
         
         elif value_type == 0x05:  # NULL
             return idx, "NULL"
         
-        elif value_type == 0x41:  # Counter32 (IP address)
-            if length == 4:
-                return idx, '.'.join(str(b) for b in value_data)
-            else:
+        elif value_type == 0x41:  # Counter32 (este é o tipo correto para contadores)
+            try:
+                if length == 4:  # 4 bytes = Counter32 padrão
+                    value = int.from_bytes(value_data, 'big')
+                    return idx, f"{value:,}"  # Formato com milhares
+                elif length == 3:  # 3 bytes = Counter24 (alguns dispositivos)
+                    value = int.from_bytes(value_data, 'big')
+                    return idx, f"{value:,}"
+                elif length == 2:  # 2 bytes = Counter16
+                    value = int.from_bytes(value_data, 'big')
+                    return idx, str(value)
+                else:
+                    value = int.from_bytes(value_data, 'big')
+                    return idx, f"{value:,}"
+            except:
                 return idx, f"Counter32: {value_data.hex()}"
         
+        elif value_type == 0x43:  # TimeTicks (SEU TEMPO DE ATIVIDADE)
+            try:
+                value = int.from_bytes(value_data, 'big')
+                # Converter para formato legível
+                days = value // 8640000
+                hours = (value % 8640000) // 360000
+                minutes = (value % 360000) // 6000
+                seconds = (value % 6000) // 100
+                return idx, f"{days}d {hours}h {minutes}m {seconds}s"
+            except:
+                return idx, f"TimeTicks: {value_data.hex()}"
+        
+        # === TIPOS ESPECÍFICOS DA BROTHER ===
+        elif value_type == 0x80:  # Brother Counter (contadores de página)
+            try:
+                # Tentar interpretar como número
+                if length == 4:  # 4 bytes = Counter32
+                    value = int.from_bytes(value_data, 'big')
+                    return idx, f"{value:,}"  # Formato com milhares
+                elif length == 2:  # 2 bytes = Counter16
+                    value = int.from_bytes(value_data, 'big')
+                    return idx, str(value)
+                else:
+                    value = int.from_bytes(value_data, 'big')
+                    return idx, str(value)
+            except:
+                return idx, f"BrotherCounter: {value_data.hex()}"
+        
+        elif value_type == 0x81:  # Brother Level (níveis de toner, firmware)
+            try:
+                if length == 1:  # 1 byte = porcentagem
+                    value = int.from_bytes(value_data, 'big')
+                    return idx, f"{value}%"
+                else:
+                    value = int.from_bytes(value_data, 'big')
+                    return idx, str(value)
+            except:
+                return idx, f"BrotherLevel: {value_data.hex()}"
+        
+        elif value_type == 0x44:  # Brother Gauge (gauge32)
+            try:
+                value = int.from_bytes(value_data, 'big')
+                return idx, str(value)
+            except:
+                return idx, f"BrotherGauge: {value_data.hex()}"
+        
         else:
-            return idx, f"Type 0x{value_type:02x}: {value_data.hex()}"
+            # Para outros tipos, tentar interpretar como número
+            try:
+                if length <= 4:
+                    value = int.from_bytes(value_data, 'big')
+                    return idx, str(value)
+                else:
+                    return idx, f"Type 0x{value_type:02x}: {value_data.hex()}"
+            except:
+                return idx, f"Type 0x{value_type:02x}: {value_data.hex()}"
     
     def _decode_snmp_response(self, data):
-        """Decodifica a resposta SNMP"""
+        """Decodifica a resposta SNMP - VERSÃO CORRIGIDA"""
         try:
             if len(data) < 2 or data[0] != 0x30:
                 return None, "Resposta SNMP inválida"
@@ -240,27 +317,40 @@ class SNMPClient:
             idx = 2  # Pular SEQUENCE e length
             
             # Verificar versão
-            if idx >= len(data) or data[idx] != 0x02:
+            if idx >= len(data):
+                return None, "Dados insuficientes"
+            
+            # Pular versão
+            if data[idx] == 0x02:
+                ver_len = data[idx + 1]
+                idx += 2 + ver_len
+            else:
                 return None, "Versão SNMP não encontrada"
-            idx += 3  # Pular INTEGER
             
             # Community string
-            if idx >= len(data) or data[idx] != 0x04:
+            if idx < len(data) and data[idx] == 0x04:
+                comm_len = data[idx + 1]
+                idx += 2 + comm_len
+            else:
                 return None, "Community string não encontrado"
-            comm_length = data[idx + 1]
-            idx += 2 + comm_length
             
-            # Tipo PDU (deve ser resposta GET - 0xA2)
-            if idx >= len(data) or data[idx] != 0xA2:
-                return None, f"Não é resposta GET (0x{data[idx]:02x})"
-            idx += 2
+            # Tipo PDU (GET response = 0xA2)
+            if idx < len(data) and data[idx] == 0xA2:
+                idx += 2  # Pular type e length do PDU
+            else:
+                # Pode ser outro tipo, tentar continuar
+                if idx < len(data):
+                    idx += 2
             
             # Pular request ID, error status, error index
-            for _ in range(3):
-                if idx >= len(data) or data[idx] != 0x02:
+            fields_skipped = 0
+            while fields_skipped < 3 and idx < len(data):
+                if data[idx] == 0x02:
+                    fld_len = data[idx + 1]
+                    idx += 2 + fld_len
+                    fields_skipped += 1
+                else:
                     break
-                length = data[idx + 1]
-                idx += 2 + length
             
             # Variable bindings
             if idx < len(data) and data[idx] == 0x30:
@@ -272,10 +362,10 @@ class SNMPClient:
                     
                     # Pular OID
                     if idx < len(data) and data[idx] == 0x06:
-                        oid_length = data[idx + 1]
-                        idx += 2 + oid_length
+                        oid_len = data[idx + 1]
+                        idx += 2 + oid_len
                     
-                    # Obter valor
+                    # Obter valor (agora com suporte a tipos Brother)
                     idx, value = self._decode_value(data, idx)
                     
                     if value is not None:
@@ -340,6 +430,7 @@ def get_oids_brother():
         
         # Brother específico - Contadores de página
         "Contador Total Páginas (Brother)": ".1.3.6.1.4.1.2435.2.3.9.4.3.1.3.0",
+        "Contador Total Páginas (Geral)": "1.3.6.1.2.1.43.10.2.1.4.1.1",
         "Contador Páginas Preto&Branco": ".1.3.6.1.4.1.2435.2.3.9.4.3.1.5.0",
         "Contador Páginas Coloridas": ".1.3.6.1.4.1.2435.2.3.9.4.3.1.6.0",
         
@@ -353,7 +444,9 @@ def get_oids_brother():
         
         # Outras OIDs Brother úteis
         "Modelo Brother": ".1.3.6.1.4.1.2435.2.3.9.1.1.4.0",
-        "Número de Série": ".1.3.6.1.4.1.2435.2.3.9.1.1.6.0",
+        "Número de Série 1": ".1.3.6.1.4.1.2435.2.3.9.1.1.6.0",
+        "Número de Série 2": "1.3.6.1.2.1.43.5.1.1.17.1",
+        "Número de Série 3": "1.3.6.1.2.1.43.5.1.1.16.1",
         "Versão do Firmware": ".1.3.6.1.4.1.2435.2.3.9.1.1.10.0",
     }
 
@@ -436,7 +529,7 @@ if __name__ == "__main__":
     print("=" * 70)
     
     # IP da sua impressora Brother - MUDE AQUI!
-    IP_IMPRESSORA = "192.168.15.77"  # <--- ALTERE PARA O IP DA SUA IMPRESSORA!
+    IP_IMPRESSORA = "192.168.15.12"  # <--- ALTERE PARA O IP DA SUA IMPRESSORA!
     COMUNIDADE_SNMP = "public"
     
     print(f"\nConfiguração:")
@@ -472,18 +565,12 @@ if __name__ == "__main__":
             # Mostrar resumo
             print("\n📊 RESUMO IMPORTANTE:")
             if "Contador Total Páginas (Brother)" in resultados:
-                print(f"  • Total de páginas: {resultados['Contador Total Páginas (Brother)']}")
+                print(f"  • Total de páginas: {resultados['Contador Total Páginas (Geral)']}")
             
             if "Status da Impressora" in resultados:
-                status = resultados['Status da Impressora']
-                if status == "3":  # Códigos Brother: 3=OK, 4=Aviso, 5=Erro
-                    print(f"  • Status: ✅ OK")
-                elif status == "4":
-                    print(f"  • Status: ⚠  AVISO")
-                elif status == "5":
-                    print(f"  • Status: ❌ ERRO")
-                else:
-                    print(f"  • Status: {status}")
+                status_raw = resultados['Status da Impressora']
+                status_interpretado = interpretar_status_brother(status_raw)
+                print(f"  • Status: {status_interpretado}")
         
         elif opcao == "3":
             oid = input("\nDigite a OID (ex: .1.3.6.1.4.1.2435.2.3.9.4.3.1.3.0): ").strip()
