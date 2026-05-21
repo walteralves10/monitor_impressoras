@@ -535,7 +535,7 @@ def coletar_dados_impressora(ip, fabricante, comunidade='public'):
         "localizacao": "1.3.6.1.2.1.1.6.0",
         "contato": "1.3.6.1.2.1.1.4.0",
         "uptime": "1.3.6.1.2.1.1.3.0",
-        "Número de Série": "1.3.6.1.2.1.43.5.1.1.17.1",
+        "numero_serie": "1.3.6.1.2.1.43.5.1.1.17.1",
         "contador_total": "1.3.6.1.2.1.43.10.2.1.4.1.1",
         "sys_object_id": "1.3.6.1.2.1.1.2.0",
 
